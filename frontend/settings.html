@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://localhost:8000 https://localhost:8000; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://localhost:8000 http://127.0.0.1:8000 http://192.168.1.68:8000 http://10.27.173.76:8000 https://localhost:8000; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     />
     <title>Agrolink | Settings</title>
     <link rel="stylesheet" href="styles.css" />
@@ -19,7 +19,7 @@
           <a href="index.html">Login</a>
           <a href="dashboard.html">Dashboard</a>
           <a href="device.html">Device</a>
-          <a href="alerts.html">Alerts (béta)</a>
+          <a href="alerts.html">Alertes</a>
           <a href="settings.html" class="active">Settings</a>
           <a href="privacy.html">RGPD</a>
         </nav>
@@ -54,17 +54,19 @@
       </section>
 
       <div class="surface">
-        <form class="form">
+        <form id="threshold-form" class="form">
           <label for="sensor">Capteur</label>
           <select id="sensor">
             <option value="">Chargement des capteurs...</option>
           </select>
           <label for="min">Valeur minimale</label>
-          <input id="min" type="number" placeholder="20" />
+          <input id="min" type="number" step="any" placeholder="20" />
           <label for="max">Valeur maximale</label>
-          <input id="max" type="number" placeholder="28" />
+          <input id="max" type="number" step="any" placeholder="28" />
           <p class="helper">Exemple: temperature entre 18 et 30 c, humidite air entre 45 et 80 %, humidite sol entre 35 et 75 %.</p>
-          <button class="button" type="button">Sauvegarder</button>
+          <p id="threshold-summary" class="helper"></p>
+          <button id="threshold-save-button" class="button" type="submit">Sauvegarder</button>
+          <p id="threshold-status" class="save-status" role="status" aria-live="polite"></p>
         </form>
       </div>
     </main>

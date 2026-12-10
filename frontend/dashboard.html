@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://localhost:8000 https://localhost:8000; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://localhost:8000 http://127.0.0.1:8000 http://192.168.1.68:8000 http://10.27.173.76:8000 https://localhost:8000; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     />
     <title>Agrolink | Dashboard</title>
     <link rel="stylesheet" href="styles.css" />
@@ -19,7 +19,7 @@
           <a href="index.html">Login</a>
           <a href="dashboard.html" class="active">Dashboard</a>
           <a href="device.html">Device</a>
-          <a href="alerts.html">Alerts (béta)</a>
+          <a href="alerts.html">Alertes</a>
           <a href="settings.html">Settings</a>
           <a href="privacy.html">RGPD</a>
         </nav>
@@ -46,7 +46,7 @@
             <article class="kpi-card">
               <div class="kpi-label">Capteurs actifs</div>
               <div id="kpi-sensors" class="kpi-value">-</div>
-              <div class="kpi-sub">Flux telemetry en cours</div>
+              <div class="kpi-sub">Capteurs declares</div>
             </article>
             <article class="kpi-card">
               <div class="kpi-label">Alertes ouvertes</div>
@@ -64,10 +64,23 @@
 
       <section class="section-title">
         <h2>Vue globale</h2>
-        <span class="status-pill">Device online</span>
+        <span id="live-status" class="status-pill is-warn">En attente</span>
       </section>
 
-      <div class="footer-note">Derniere synchro: <span id="last-update">-</span></div>
+      <section class="live-toolbar surface">
+        <div>
+          <p class="eyebrow">Flux capteurs</p>
+          <h3>Mesures live ESP8266</h3>
+          <p class="footer-note">Derniere synchro: <span id="last-update">-</span></p>
+        </div>
+        <div class="live-actions">
+          <button id="start-measurements-button" class="button secondary" type="button">Demarrer</button>
+          <button id="stop-measurements-button" class="button secondary" type="button" disabled>Arreter</button>
+          <button id="save-readings-button" class="button" type="button" disabled>Enregistrer</button>
+          <span id="start-status" class="save-status"></span>
+          <span id="save-status" class="save-status"></span>
+        </div>
+      </section>
 
       <section id="metrics-grid" class="card-grid stagger" style="margin-top: 18px;"></section>
 
@@ -87,7 +100,7 @@
       </div>
 
       <section class="section-title">
-        <h2>Alertes recentes (béta)</h2>
+        <h2>Alertes recentes</h2>
         <a class="badge" href="alerts.html">Voir tout</a>
       </section>
       <div id="alert-list" class="alert-list"></div>

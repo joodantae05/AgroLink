@@ -1,0 +1,151 @@
+from copy import deepcopy
+from threading import Lock
+
+from django.db import transaction
+from django.utils import timezone
+
+from devices.models import Device
+from .models import Reading
+
+
+_LOCK = Lock()
+_SAVE_LOCK = Lock()
+_LIVE_SNAPSHOTS = {}
+_MEASUREMENT_COMMANDS = {}
+
+
+def _snapshot_sort_key(snapshot):
+    return snapshot.get('received_at') or snapshot.get('measured_at') or timezone.now()
+
+
+def put_live_snapshot(device, measured_at, rows, persisted=False):
+    readings = [
+        {
+            'type': row.sensor_type,
+            'value': row.value,
+            'unit': row.unit,
+            'measured_at': row.measured_at,
+        }
+        for row in rows
+    ]
+
+    snapshot = {
+        'device_id': str(device.id),
+        'measured_at': measured_at,
+        'received_at': timezone.now(),
+        'readings': readings,
+        'saved_at': timezone.now() if persisted else None,
+        'saved_count': len(rows) if persisted else 0,
+    }
+
+    with _LOCK:
+        _LIVE_SNAPSHOTS[str(device.id)] = snapshot
+
+    return deepcopy(snapshot)
+
+
+def get_latest_live_snapshot(device_id=None):
+    with _LOCK:
+        if device_id:
+            snapshot = _LIVE_SNAPSHOTS.get(str(device_id))
+            return deepcopy(snapshot) if snapshot else None
+
+        if not _LIVE_SNAPSHOTS:
+            return None
+
+        snapshot = max(_LIVE_SNAPSHOTS.values(), key=_snapshot_sort_key)
+        return deepcopy(snapshot)
+
+
+def persist_latest_live_snapshot(device_id=None):
+    # Serialize saves so concurrent requests cannot insert the same snapshot twice.
+    with _SAVE_LOCK:
+        return _persist_latest_live_snapshot(device_id)
+
+
+def _persist_latest_live_snapshot(device_id):
+    snapshot = get_latest_live_snapshot(device_id)
+    if not snapshot:
+        return 0, None
+    if snapshot.get('saved_at'):
+        return 0, snapshot
+
+    with transaction.atomic():
+        device = Device.objects.select_for_update().filter(id=snapshot['device_id']).first()
+        if not device:
+            return 0, None
+
+        rows = [
+            Reading(
+                device=device,
+                sensor_type=item['type'],
+                value=item['value'],
+                unit=item['unit'],
+                measured_at=item['measured_at'],
+            )
+            for item in snapshot['readings']
+        ]
+
+        if rows:
+            Reading.objects.bulk_create(rows)
+            device.last_seen_at = timezone.now()
+            device.save(update_fields=['last_seen_at'])
+
+    saved_at = timezone.now()
+    with _LOCK:
+        current = _LIVE_SNAPSHOTS.get(snapshot['device_id'])
+        if current and current.get('received_at') == snapshot.get('received_at'):
+            current['saved_at'] = saved_at
+            current['saved_count'] = len(rows)
+
+    snapshot['saved_at'] = saved_at
+    snapshot['saved_count'] = len(rows)
+    return len(rows), snapshot
+
+
+def start_measurements(device):
+    now = timezone.now()
+    command = {
+        'device_id': str(device.id),
+        'started': True,
+        'started_at': now,
+        'stopped_at': None,
+        'updated_at': now,
+    }
+
+    with _LOCK:
+        _MEASUREMENT_COMMANDS[str(device.id)] = command
+
+    return deepcopy(command)
+
+
+def stop_measurements(device):
+    now = timezone.now()
+    existing = get_measurement_command(device.id)
+    command = {
+        'device_id': str(device.id),
+        'started': False,
+        'started_at': existing.get('started_at'),
+        'stopped_at': now,
+        'updated_at': now,
+    }
+
+    with _LOCK:
+        _MEASUREMENT_COMMANDS[str(device.id)] = command
+
+    return deepcopy(command)
+
+
+def get_measurement_command(device_id):
+    with _LOCK:
+        command = _MEASUREMENT_COMMANDS.get(str(device_id))
+        if command:
+            return deepcopy(command)
+
+    return {
+        'device_id': str(device_id),
+        'started': False,
+        'started_at': None,
+        'stopped_at': None,
+        'updated_at': None,
+    }

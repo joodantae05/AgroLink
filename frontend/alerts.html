@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://localhost:8000 https://localhost:8000; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://localhost:8000 http://127.0.0.1:8000 http://192.168.1.68:8000 http://10.27.173.76:8000 https://localhost:8000; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     />
-    <title>Agrolink | Alerts (béta)</title>
+    <title>Agrolink | Alertes</title>
     <link rel="stylesheet" href="styles.css" />
     <script src="app.js" defer></script>
   </head>
@@ -19,7 +19,7 @@
           <a href="index.html">Login</a>
           <a href="dashboard.html">Dashboard</a>
           <a href="device.html">Device</a>
-          <a href="alerts.html" class="active">Alerts (béta)</a>
+          <a href="alerts.html" class="active">Alertes</a>
           <a href="settings.html">Settings</a>
           <a href="privacy.html">RGPD</a>
         </nav>
@@ -37,22 +37,22 @@
         <div class="stack">
           <label for="alert-period">Periode</label>
           <select id="alert-period">
-            <option>24h</option>
-            <option>7 jours</option>
-            <option>30 jours</option>
+            <option value="24h">24h</option>
+            <option value="7d">7 jours</option>
+            <option value="30d">30 jours</option>
           </select>
         </div>
-        <button class="button secondary" type="button">Appliquer</button>
+        <button id="apply-alert-filters" class="button secondary" type="button">Appliquer</button>
       </section>
 
       <section class="section-title">
-        <h2>Historique des alertes (béta)</h2>
-        <span class="status-pill">Suivi priorise (béta)</span>
+        <h2>Historique des alertes</h2>
+        <span class="status-pill">Suivi priorise</span>
       </section>
 
       <div id="alert-list" class="alert-list" data-mode="history"></div>
 
-      <p class="footer-note">Filtrez par capteur et periode pour identifier rapidement les causes recurrentes. Le module alertes est en phase (béta).</p>
+      <p class="footer-note">Filtrez par capteur et periode pour identifier rapidement les causes recurrentes.</p>
     </main>
   </body>
 </html>

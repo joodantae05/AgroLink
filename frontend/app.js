@@ -1,5 +1,15 @@
-const API_BASE = window.AGROLINK_API_BASE || 'http://localhost:8000/api/v1';
+const DEFAULT_API_ORIGIN =
+  window.location.protocol === 'http:' || window.location.protocol === 'https:'
+    ? `${window.location.protocol}//${window.location.hostname}:8000`
+    : 'http://localhost:8000';
+const API_BASE = window.AGROLINK_API_BASE || `${DEFAULT_API_ORIGIN}/api/v1`;
 const DEVICE_ID = window.AGROLINK_DEVICE_ID || '';
+let currentSnapshotDeviceId = DEVICE_ID;
+const LIVE_REFRESH_MS = 3000;
+const THRESHOLDS_STORAGE_KEY = 'agrolink.sensor-thresholds.v1';
+const ALERT_HISTORY_STORAGE_KEY = 'agrolink.alert-history.v1';
+const ACTIVE_ALERTS_STORAGE_KEY = 'agrolink.active-alerts.v1';
+const MAX_ALERT_HISTORY = 200;
 
 const IOT_SENSOR_TYPES = ['temperature', 'humidity_air', 'humidity_soil'];
 const IOT_SENSOR_SET = new Set(IOT_SENSOR_TYPES);
@@ -16,17 +26,77 @@ const SENSOR_HINTS = {
   humidity_soil: 'Maintenir une humidite du substrat reguliere.'
 };
 
-const SENSOR_THRESHOLDS = {
+const DEFAULT_SENSOR_THRESHOLDS = {
   temperature: { min: 18, max: 30 },
   humidity_air: { min: 45, max: 80 },
   humidity_soil: { min: 35, max: 75 }
 };
+
+let sensorThresholds = loadSensorThresholds();
 
 const DEFAULT_SENSORS = [
   { type: 'temperature', label: 'Temperature', unit: 'c' },
   { type: 'humidity_air', label: 'Humidite air', unit: '%' },
   { type: 'humidity_soil', label: 'Humidite sol', unit: '%' }
 ];
+
+function readStoredJson(key, fallback) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw);
+  } catch (_error) {
+    return fallback;
+  }
+}
+
+function writeStoredJson(key, value) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch (_error) {
+    return false;
+  }
+}
+
+function normalizeThreshold(sensorType, value) {
+  const defaults = DEFAULT_SENSOR_THRESHOLDS[sensorType];
+  if (!defaults || !value || typeof value !== 'object') return defaults;
+
+  const min = Number(value.min);
+  const max = Number(value.max);
+  if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) return defaults;
+  if (sensorType !== 'temperature' && (min < 0 || max > 100)) return defaults;
+
+  return { min, max };
+}
+
+function loadSensorThresholds() {
+  const stored = readStoredJson(THRESHOLDS_STORAGE_KEY, {});
+  return Object.fromEntries(
+    IOT_SENSOR_TYPES.map((sensorType) => [
+      sensorType,
+      normalizeThreshold(sensorType, stored && stored[sensorType])
+    ])
+  );
+}
+
+function saveSensorThreshold(sensorType, min, max) {
+  const normalized = normalizeThreshold(sensorType, { min, max });
+  if (
+    !IOT_SENSOR_SET.has(sensorType) ||
+    normalized.min !== Number(min) ||
+    normalized.max !== Number(max)
+  ) {
+    return false;
+  }
+
+  sensorThresholds = {
+    ...sensorThresholds,
+    [sensorType]: normalized
+  };
+  return writeStoredJson(THRESHOLDS_STORAGE_KEY, sensorThresholds);
+}
 
 function escapeHtml(value) {
   const input = value == null ? '' : String(value);
@@ -86,6 +156,13 @@ function parseIsoDate(value) {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+function parseSensorValue(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  if (typeof value === 'string' && !value.trim()) return null;
+  const numericValue = Number(value);
+  return Number.isFinite(numericValue) ? numericValue : null;
+}
+
 function normalizeSnapshotReadings(rawReadings) {
   if (!Array.isArray(rawReadings)) return new Map();
 
@@ -95,8 +172,8 @@ function normalizeSnapshotReadings(rawReadings) {
     const type = typeof item.type === 'string' ? item.type.trim() : '';
     if (!type || !IOT_SENSOR_SET.has(type) || byType.has(type)) return;
 
-    const numericValue = Number(item.value);
-    if (!Number.isFinite(numericValue)) return;
+    const numericValue = parseSensorValue(item.value);
+    if (numericValue === null) return;
     byType.set(type, numericValue);
   });
 
@@ -116,12 +193,28 @@ async function loadLatestSnapshot() {
     }
 
     const body = await response.json();
+    currentSnapshotDeviceId = DEVICE_ID || (body && body.device_id ? String(body.device_id) : '');
     return {
+      deviceId: body && body.device_id ? String(body.device_id) : '',
       measuredAt: parseIsoDate(body && body.measured_at),
+      receivedAt: parseIsoDate(body && body.received_at),
+      savedAt: parseIsoDate(body && body.saved_at),
+      source: body && body.source ? String(body.source) : 'database',
+      persisted: Boolean(body && body.persisted),
+      measurementStarted: Boolean(body && body.measurement_started),
       valuesByType: normalizeSnapshotReadings(body && body.readings)
     };
   } catch (_error) {
-    return { measuredAt: null, valuesByType: new Map() };
+    return {
+      deviceId: '',
+      measuredAt: null,
+      receivedAt: null,
+      savedAt: null,
+      source: 'offline',
+      persisted: false,
+      measurementStarted: false,
+      valuesByType: new Map()
+    };
   }
 }
 
@@ -137,6 +230,7 @@ function formatValue(value) {
 }
 
 function formatTimestamp(date) {
+  if (!date) return '-';
   return date.toLocaleString('fr-FR', {
     day: '2-digit',
     month: '2-digit',
@@ -152,10 +246,10 @@ function getStateBadgeClass(level) {
 }
 
 function getSensorState(sensorType, value) {
-  const numericValue = Number(value);
-  if (!Number.isFinite(numericValue)) return { level: 'ok', label: 'Sans mesure' };
+  const numericValue = parseSensorValue(value);
+  if (numericValue === null) return { level: 'ok', label: 'Sans mesure' };
 
-  const limits = SENSOR_THRESHOLDS[sensorType];
+  const limits = sensorThresholds[sensorType];
   if (!limits) return { level: 'ok', label: 'Stable' };
 
   if (numericValue < limits.min || numericValue > limits.max) {
@@ -165,17 +259,11 @@ function getSensorState(sensorType, value) {
     return { level: 'warn', label: 'Hors plage' };
   }
 
-  const range = limits.max - limits.min;
-  const nearestEdge = Math.min(numericValue - limits.min, limits.max - numericValue);
-  if (range > 0 && nearestEdge / range < 0.12) {
-    return { level: 'warn', label: 'Proche seuil' };
-  }
-
   return { level: 'ok', label: 'Stable' };
 }
 
 function getTargetText(sensorType, unit) {
-  const limits = SENSOR_THRESHOLDS[sensorType];
+  const limits = sensorThresholds[sensorType];
   if (!limits) return 'Plage cible non definie';
   return `Cible ${limits.min}-${limits.max} ${unit}`;
 }
@@ -286,29 +374,107 @@ function populateSensorOptions(sensors) {
   });
 }
 
-function buildAlerts(snapshot, measuredAt, mode) {
-  const priority = { danger: 2, warn: 1, ok: 0 };
-  const validSnapshot = snapshot.filter(
-    (item) => item.value !== null && item.value !== undefined && Number.isFinite(Number(item.value))
-  );
+function getAlertDescriptor(item, measuredAt) {
+  const limits = sensorThresholds[item.sensor.type];
+  const value = parseSensorValue(item.value);
+  if (!limits || value === null || item.state.level === 'ok') return null;
 
-  const prioritized = [...validSnapshot].sort(
-    (a, b) => priority[b.state.level] - priority[a.state.level]
-  );
+  const direction = value < limits.min ? 'low' : 'high';
+  const boundary = direction === 'low' ? limits.min : limits.max;
+  return {
+    id: `${item.sensor.type}-${Date.now()}`,
+    sensorType: item.sensor.type,
+    sensorLabel: item.sensor.label,
+    unit: item.sensor.unit,
+    value,
+    level: item.state.level,
+    direction,
+    boundary,
+    measuredAt: measuredAt ? measuredAt.toISOString() : null,
+    occurredAt: new Date().toISOString()
+  };
+}
 
-  const count = mode === 'history' ? Math.min(6, prioritized.length) : Math.min(3, prioritized.length);
+function loadAlertHistory() {
+  const history = readStoredJson(ALERT_HISTORY_STORAGE_KEY, []);
+  return Array.isArray(history) ? history.filter((item) => item && item.sensorType && item.occurredAt) : [];
+}
 
-  return prioritized.slice(0, count).map((item, idx) => {
-    const fallbackLevel = idx === 0 ? 'warn' : 'ok';
-    const level = item.state.level === 'ok' ? fallbackLevel : item.state.level;
-    const time = new Date(measuredAt.getTime() - idx * 11 * 60 * 1000);
-    return {
-      level,
-      title: `${item.sensor.label} - ${level === 'danger' ? 'intervention requise' : 'suivi conseille'}`,
-      detail: `${formatValue(item.value)} ${item.sensor.unit} | ${SENSOR_HINTS[item.sensor.type] || ''}`,
-      time: time.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-    };
+function recordAlertTransitions(snapshot, measuredAt) {
+  const previousActive = readStoredJson(ACTIVE_ALERTS_STORAGE_KEY, {});
+  const currentActive = {};
+  const newEvents = [];
+
+  snapshot.forEach((item) => {
+    const alert = getAlertDescriptor(item, measuredAt);
+    if (!alert) return;
+
+    const fingerprint = `${alert.direction}:${alert.level}:${alert.boundary}`;
+    currentActive[alert.sensorType] = fingerprint;
+    if (!previousActive || previousActive[alert.sensorType] !== fingerprint) {
+      newEvents.push(alert);
+    }
   });
+
+  writeStoredJson(ACTIVE_ALERTS_STORAGE_KEY, currentActive);
+  if (newEvents.length === 0) return;
+
+  const history = [...newEvents, ...loadAlertHistory()]
+    .sort((a, b) => new Date(b.occurredAt) - new Date(a.occurredAt))
+    .slice(0, MAX_ALERT_HISTORY);
+  writeStoredJson(ALERT_HISTORY_STORAGE_KEY, history);
+}
+
+function formatAlertForDisplay(alert) {
+  const occurredAt = parseIsoDate(alert.occurredAt) || new Date();
+  const directionLabel = alert.direction === 'low' ? 'sous le minimum' : 'au-dessus du maximum';
+  const thresholdLabel = alert.direction === 'low' ? 'Minimum' : 'Maximum';
+  return {
+    level: alert.level,
+    title: `${alert.sensorLabel} - ${directionLabel}`,
+    detail: `${formatValue(alert.value)} ${alert.unit} | ${thresholdLabel}: ${formatValue(alert.boundary)} ${alert.unit}`,
+    time: occurredAt.toLocaleString('fr-FR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    })
+  };
+}
+
+function getAlertPeriodStart(period) {
+  const durations = {
+    '24h': 24 * 60 * 60 * 1000,
+    '7d': 7 * 24 * 60 * 60 * 1000,
+    '30d': 30 * 24 * 60 * 60 * 1000
+  };
+  return new Date(Date.now() - (durations[period] || durations['24h']));
+}
+
+function buildAlerts(snapshot, measuredAt, mode) {
+  if (mode !== 'history') {
+    const priority = { danger: 2, warn: 1 };
+    return snapshot
+      .map((item) => getAlertDescriptor(item, measuredAt))
+      .filter(Boolean)
+      .sort((a, b) => priority[b.level] - priority[a.level])
+      .slice(0, 3)
+      .map(formatAlertForDisplay);
+  }
+
+  const sensorFilter = document.getElementById('alert-sensor');
+  const periodFilter = document.getElementById('alert-period');
+  const sensorType = sensorFilter ? sensorFilter.value : '';
+  const periodStart = getAlertPeriodStart(periodFilter ? periodFilter.value : '24h');
+
+  return loadAlertHistory()
+    .filter((alert) => !sensorType || alert.sensorType === sensorType)
+    .filter((alert) => {
+      const occurredAt = parseIsoDate(alert.occurredAt);
+      return occurredAt && occurredAt >= periodStart;
+    })
+    .slice(0, 50)
+    .map(formatAlertForDisplay);
 }
 
 function populateAlerts(snapshot, measuredAt) {
@@ -319,8 +485,11 @@ function populateAlerts(snapshot, measuredAt) {
   const alerts = buildAlerts(snapshot, measuredAt, mode);
 
   if (alerts.length === 0) {
-    list.innerHTML =
-      '<div class="alert-item"><div><strong>Aucune alerte</strong><span>En attente de donnees capteurs depuis la base.</span></div><span class="badge">--:--</span></div>';
+    const detail =
+      mode === 'history'
+        ? 'Aucun depassement enregistre pour les filtres selectionnes.'
+        : 'Toutes les mesures sont dans les seuils configures.';
+    list.innerHTML = `<div class="alert-item"><div><strong>Aucune alerte</strong><span>${escapeHtml(detail)}</span></div><span class="badge">OK</span></div>`;
     return 0;
   }
 
@@ -339,7 +508,7 @@ function populateAlerts(snapshot, measuredAt) {
     })
     .join('');
 
-  return alerts.filter((alert) => alert.level !== 'ok').length;
+  return alerts.length;
 }
 
 function populateKpis(snapshot, measuredAt, alertCount) {
@@ -350,10 +519,12 @@ function populateKpis(snapshot, measuredAt, alertCount) {
   if (sensorsEl) sensorsEl.textContent = `${snapshot.length}`;
   if (alertsEl) alertsEl.textContent = `${alertCount}`;
   if (syncEl) {
-    syncEl.textContent = measuredAt.toLocaleTimeString('fr-FR', {
-      hour: '2-digit',
-      minute: '2-digit'
-    });
+    syncEl.textContent = measuredAt
+      ? measuredAt.toLocaleTimeString('fr-FR', {
+          hour: '2-digit',
+          minute: '2-digit'
+        })
+      : '-';
   }
 }
 
@@ -366,7 +537,6 @@ function populateInsights(snapshot) {
   const temperature = snapshot.find((item) => item.sensor.type === 'temperature');
   const humidityAir = snapshot.find((item) => item.sensor.type === 'humidity_air');
   const humiditySoil = snapshot.find((item) => item.sensor.type === 'humidity_soil');
-
   const lines = [
     temperature
       ? `Temperature: ${formatValue(temperature.value)} ${temperature.sensor.unit} (${temperature.state.label}).`
@@ -408,19 +578,320 @@ function populateDeviceSensorState(snapshot) {
     .join('');
 }
 
-document.addEventListener('DOMContentLoaded', async () => {
-  const sensors = await loadSensors();
+function hasUsableReadings(snapshot) {
+  return snapshot.some((item) => parseSensorValue(item.value) !== null);
+}
+
+function setSaveStatus(message, level) {
+  const statusEl = document.getElementById('save-status');
+  if (!statusEl) return;
+
+  statusEl.textContent = message || '';
+  statusEl.classList.remove('is-warn', 'is-danger');
+  if (level === 'warn') statusEl.classList.add('is-warn');
+  if (level === 'danger') statusEl.classList.add('is-danger');
+}
+
+function setStartStatus(message, level) {
+  const statusEl = document.getElementById('start-status');
+  if (!statusEl) return;
+
+  statusEl.textContent = message || '';
+  statusEl.classList.remove('is-warn', 'is-danger');
+  if (level === 'warn') statusEl.classList.add('is-warn');
+  if (level === 'danger') statusEl.classList.add('is-danger');
+}
+
+function updateLiveStatus(liveSnapshot, snapshot) {
+  const liveStatus = document.getElementById('live-status');
+  const referenceDate = liveSnapshot.receivedAt || liveSnapshot.measuredAt;
+  const ageSeconds = referenceDate ? (Date.now() - referenceDate.getTime()) / 1000 : null;
+  const hasValues = hasUsableReadings(snapshot);
+
+  let label = 'En attente';
+  let level = 'warn';
+
+  if (liveSnapshot.measurementStarted && liveSnapshot.source === 'live' && hasValues && ageSeconds !== null && ageSeconds <= 12) {
+    label = 'Live actif';
+    level = 'ok';
+  } else if (liveSnapshot.measurementStarted) {
+    label = 'Demarrage';
+    level = 'warn';
+  } else if (liveSnapshot.source === 'live' && hasValues) {
+    label = 'Mesure arretee';
+    level = 'warn';
+  } else if (liveSnapshot.source === 'database' && hasValues) {
+    label = 'Base';
+    level = 'warn';
+  } else if (liveSnapshot.source === 'offline') {
+    label = 'API indisponible';
+    level = 'danger';
+  }
+
+  if (liveStatus) {
+    liveStatus.textContent = label;
+    liveStatus.classList.remove('is-warn', 'is-danger');
+    if (level === 'warn') liveStatus.classList.add('is-warn');
+    if (level === 'danger') liveStatus.classList.add('is-danger');
+  }
+}
+
+function updateMeasurementControls(liveSnapshot, snapshot) {
+  const startButton = document.getElementById('start-measurements-button');
+  const stopButton = document.getElementById('stop-measurements-button');
+  const referenceDate = liveSnapshot.receivedAt || liveSnapshot.measuredAt;
+  const ageSeconds = referenceDate ? Math.max(0, Math.round((Date.now() - referenceDate.getTime()) / 1000)) : null;
+  const hasValues = hasUsableReadings(snapshot);
+
+  const isBusy = (startButton && startButton.dataset.busy === '1') || (stopButton && stopButton.dataset.busy === '1');
+  if (startButton) startButton.disabled = Boolean(isBusy || liveSnapshot.measurementStarted);
+  if (stopButton) stopButton.disabled = Boolean(isBusy || !liveSnapshot.measurementStarted);
+
+  if (liveSnapshot.measurementStarted && liveSnapshot.source === 'live' && ageSeconds !== null && ageSeconds <= 12) {
+    setStartStatus(`Live recu il y a ${ageSeconds} s.`, 'ok');
+  } else if (liveSnapshot.measurementStarted) {
+    setStartStatus('Commande active, attente telemetrie.', 'warn');
+  } else if (liveSnapshot.source === 'live' && hasValues) {
+    setStartStatus('Mesures arretees. Dernier live conserve.', 'warn');
+  } else {
+    setStartStatus('Mesures non demarrees.', 'warn');
+  }
+}
+
+function updateSaveButton(liveSnapshot, snapshot) {
+  const saveButton = document.getElementById('save-readings-button');
+  if (!saveButton) return;
+
+  const isBusy = saveButton.dataset.busy === '1';
+  const canSave = liveSnapshot.source === 'live' && !liveSnapshot.savedAt && hasUsableReadings(snapshot);
+  saveButton.disabled = isBusy || !canSave;
+}
+
+async function saveLatestReadings() {
+  const response = await fetch(`${API_BASE}/snapshot/save`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(currentSnapshotDeviceId ? { device_id: currentSnapshotDeviceId } : {})
+  });
+
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error((body && body.detail) || `Unexpected status: ${response.status}`);
+  }
+  return body;
+}
+
+async function startMeasurements() {
+  const response = await fetch(`${API_BASE}/measurement/start`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(currentSnapshotDeviceId ? { device_id: currentSnapshotDeviceId } : {})
+  });
+
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error((body && body.detail) || `Unexpected status: ${response.status}`);
+  }
+  return body;
+}
+
+async function stopMeasurements() {
+  const response = await fetch(`${API_BASE}/measurement/stop`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(currentSnapshotDeviceId ? { device_id: currentSnapshotDeviceId } : {})
+  });
+
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error((body && body.detail) || `Unexpected status: ${response.status}`);
+  }
+  return body;
+}
+
+async function refreshTelemetryView(sensors) {
   const liveSnapshot = await loadLatestSnapshot();
-  const measuredAt = liveSnapshot.measuredAt || new Date();
+  const measuredAt = liveSnapshot.measuredAt || liveSnapshot.receivedAt || null;
   const snapshot = buildSnapshot(sensors, liveSnapshot.valuesByType);
 
-  ensureMetricCards(sensors);
+  recordAlertTransitions(snapshot, measuredAt);
   updateMetrics(snapshot, measuredAt);
   populateReadings(snapshot, measuredAt);
-  populateSensorOptions(sensors);
-
   const alertCount = populateAlerts(snapshot, measuredAt);
   populateKpis(snapshot, measuredAt, alertCount);
   populateInsights(snapshot);
   populateDeviceSensorState(snapshot);
+  updateLiveStatus(liveSnapshot, snapshot);
+  updateMeasurementControls(liveSnapshot, snapshot);
+  updateSaveButton(liveSnapshot, snapshot);
+
+  return { liveSnapshot, snapshot };
+}
+
+function bindSaveButton(sensors) {
+  const saveButton = document.getElementById('save-readings-button');
+  if (!saveButton) return;
+
+  saveButton.addEventListener('click', async () => {
+    saveButton.dataset.busy = '1';
+    saveButton.disabled = true;
+    setSaveStatus('Enregistrement...', 'warn');
+
+    try {
+      const body = await saveLatestReadings();
+      const saved = body.saved || 0;
+      setSaveStatus(saved > 0 ? `${saved} mesure(s) enregistree(s).` : 'Mesure deja enregistree.', 'ok');
+    } catch (_error) {
+      setSaveStatus('Aucune mesure live a enregistrer.', 'danger');
+    } finally {
+      saveButton.dataset.busy = '0';
+      await refreshTelemetryView(sensors);
+    }
+  });
+}
+
+function bindStartButton(sensors) {
+  const startButton = document.getElementById('start-measurements-button');
+  if (!startButton) return;
+
+  startButton.addEventListener('click', async () => {
+    startButton.dataset.busy = '1';
+    startButton.disabled = true;
+    setStartStatus('Commande envoyee...', 'warn');
+
+    try {
+      await startMeasurements();
+      setStartStatus('Demarrage demande. En attente du live.', 'warn');
+    } catch (_error) {
+      setStartStatus('Impossible de demarrer les mesures.', 'danger');
+    } finally {
+      startButton.dataset.busy = '0';
+      await refreshTelemetryView(sensors);
+    }
+  });
+}
+
+function bindStopButton(sensors) {
+  const stopButton = document.getElementById('stop-measurements-button');
+  if (!stopButton) return;
+
+  stopButton.addEventListener('click', async () => {
+    stopButton.dataset.busy = '1';
+    stopButton.disabled = true;
+    setStartStatus('Arret demande...', 'warn');
+
+    try {
+      await stopMeasurements();
+      setStartStatus('Arret envoye. Le live va se figer.', 'ok');
+    } catch (_error) {
+      setStartStatus('Impossible d arreter les mesures.', 'danger');
+    } finally {
+      stopButton.dataset.busy = '0';
+      await refreshTelemetryView(sensors);
+    }
+  });
+}
+
+function setThresholdStatus(message, level) {
+  const status = document.getElementById('threshold-status');
+  if (!status) return;
+
+  status.textContent = message || '';
+  status.classList.remove('is-warn', 'is-danger');
+  if (level === 'warn') status.classList.add('is-warn');
+  if (level === 'danger') status.classList.add('is-danger');
+}
+
+function updateThresholdForm(sensors) {
+  const sensorSelect = document.getElementById('sensor');
+  const minInput = document.getElementById('min');
+  const maxInput = document.getElementById('max');
+  const summary = document.getElementById('threshold-summary');
+  if (!sensorSelect || !minInput || !maxInput) return;
+
+  const sensorType = sensorSelect.value;
+  const limits = sensorThresholds[sensorType];
+  const sensor = sensors.find((item) => item.type === sensorType);
+  if (!limits || !sensor) return;
+
+  minInput.value = limits.min;
+  maxInput.value = limits.max;
+  minInput.min = sensorType === 'temperature' ? '' : '0';
+  maxInput.max = sensorType === 'temperature' ? '' : '100';
+  if (summary) {
+    summary.textContent = `Plage active: ${formatValue(limits.min)} a ${formatValue(limits.max)} ${sensor.unit}.`;
+  }
+  setThresholdStatus('', 'ok');
+}
+
+function bindThresholdSettings(sensors) {
+  const form = document.getElementById('threshold-form');
+  const sensorSelect = document.getElementById('sensor');
+  const minInput = document.getElementById('min');
+  const maxInput = document.getElementById('max');
+  if (!form || !sensorSelect || !minInput || !maxInput) return;
+
+  sensorSelect.addEventListener('change', () => updateThresholdForm(sensors));
+  updateThresholdForm(sensors);
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const sensorType = sensorSelect.value;
+    const min = Number(minInput.value);
+    const max = Number(maxInput.value);
+
+    if (!Number.isFinite(min) || !Number.isFinite(max)) {
+      setThresholdStatus('Saisissez deux valeurs numeriques.', 'danger');
+      return;
+    }
+    if (min >= max) {
+      setThresholdStatus('La valeur minimale doit etre inferieure au maximum.', 'danger');
+      return;
+    }
+    if (sensorType !== 'temperature' && (min < 0 || max > 100)) {
+      setThresholdStatus('Les seuils d humidite doivent rester entre 0 et 100 %.', 'danger');
+      return;
+    }
+    if (!saveSensorThreshold(sensorType, min, max)) {
+      setThresholdStatus('Impossible de sauvegarder ces seuils.', 'danger');
+      return;
+    }
+
+    updateThresholdForm(sensors);
+    setThresholdStatus('Seuils sauvegardes et appliques aux alertes.', 'ok');
+  });
+}
+
+function bindAlertFilters(sensors) {
+  const applyButton = document.getElementById('apply-alert-filters');
+  if (!applyButton) return;
+
+  applyButton.addEventListener('click', () => {
+    refreshTelemetryView(sensors);
+  });
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  const sensors = await loadSensors();
+  ensureMetricCards(sensors);
+  populateSensorOptions(sensors);
+  bindSaveButton(sensors);
+  bindStartButton(sensors);
+  bindStopButton(sensors);
+  bindThresholdSettings(sensors);
+  bindAlertFilters(sensors);
+
+  await refreshTelemetryView(sensors);
+  window.setInterval(() => {
+    refreshTelemetryView(sensors);
+  }, LIVE_REFRESH_MS);
 });

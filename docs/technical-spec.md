@@ -7,12 +7,11 @@ Ce document couvre les parties non physiques du projet : ESP8266/IoT, backend we
 Flux principal (firmware actuel) :
 
 ```
-[DHT11 + sonde sol] -> [ESP8266] -> [LCD 20x4 + Serial Monitor]
-                                     -> (Wi-Fi / HTTPS) -> [API Backend] -> [DB] -> [Frontend Web]
+[DHT11 + capteur air + capteur sol (ADS1115)] -> [ESP8266] -> [LCD 20x4 + Serial Monitor]
 ```
 
 Rappels CDC (pages 10-14) :
-- Sous-ensemble implante actuellement : temperature, humidite air, humidite sol.
+- Sous-ensemble implante actuellement : temperature, humidite air, humidite sol, qualite air (raw).
 - ESP8266 en C++ pour capter, afficher localement et synchroniser l'API backend.
 - Web app en Python/PHP, stack Django + "Symphony" (probable Symfony).
 - Base MariaDB ou MongoDB.
@@ -25,15 +24,18 @@ Rappels CDC (pages 10-14) :
 
 Objectif : fournir des mesures locales stables avec capteurs reels.
 - Temperature + humidite air : DHT11 sur `D5`.
-- Humidite sol : sonde analogique sur `A0` (avec calibration `SOIL_DRY` / `SOIL_WET`).
-- Affichage local : LCD I2C 20x4 (`D2` SDA, `D1` SCL, adresse `0x27` ou `0x3F`).
+- Commande locale : module bouton avec `S` sur `D6`, `V` sur `3V` et `G` sur `GND`.
+- Qualite air : capteur analogique sur ADS1115 `A0`.
+- Humidite sol : capteur analogique sur ADS1115 `A1` (avec calibration `SOIL_DRY` / `SOIL_WET`).
+- Affichage local : LCD I2C 20x4 (`D3` SDA, `D1` SCL, adresse `0x27` ou `0x3F`).
 
 ### 2.2 Fonctionnalites firmware (C++)
 
 Modules cles :
-- Initialisation serie (`115200`) et bus I2C (`Wire.begin(D2, D1)`).
+- Initialisation serie (`115200`) et bus I2C (`Wire.begin(D3, D1)`).
 - Lecture DHT11 (temperature/humidite air).
-- Lecture analogique sol + conversion en pourcentage (`map` + clamp 0..100).
+- Lecture ADS1115 (air raw + sol raw) et conversion humidite sol en pourcentage (`map` + clamp 0..100).
+- Alertes locales buzzer (sol sec ou air degrade).
 - Affichage LCD sur 4 lignes + log serie detaille.
 - Gestion d'erreur de lecture DHT (`isnan`).
 
@@ -50,14 +52,15 @@ Le firmware envoie le JSON suivant vers l'API backend :
   "readings": [
     {"type": "temperature", "value": 23.4, "unit": "c"},
     {"type": "humidity_air", "value": 61.2, "unit": "%"},
-    {"type": "humidity_soil", "value": 47, "unit": "%"}
+    {"type": "humidity_soil", "value": 47, "unit": "%"},
+    {"type": "air_quality_raw", "value": 13250, "unit": "raw"}
   ]
 }
 ```
 
 Notes :
 - `ts` en UTC ISO-8601.
-- `type` doit etre dans le catalogue backend (`temperature`, `humidity_air`, `humidity_soil`).
+- `type` doit etre dans le catalogue backend (`temperature`, `humidity_air`, `humidity_soil`, `air_quality_raw`).
 - `unit` doit correspondre au catalogue backend.
 
 ### 2.4 Protocole de transmission
@@ -164,7 +167,7 @@ Mesures minimales :
 
 - Design sobre, lisible, fonds clairs.
 - Couleurs vertes pour etat normal, accentuation pour alertes.
-- Formats unifies (POC actuel) : `%`, `c`.
+- Formats unifies (POC actuel) : `%`, `c`, `raw`.
 
 ## 5) RGPD + securite (politique et checklist)
 
