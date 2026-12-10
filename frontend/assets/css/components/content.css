@@ -1,0 +1,119 @@
+/* Titres, indicateurs, graphiques, listes et tableaux de contenu. */
+.section-title {
+  margin: 30px 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.section-title h2 {
+  font-size: 23px;
+}
+
+.status-pill {
+  /* Etat du flux : les variantes is-warn et is-danger changent les couleurs sans changer la structure. */
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.9px;
+  font-weight: 700;
+  background: #deecd5;
+  color: #214427;
+}
+
+.status-pill.is-warn {
+  background: #f6e6c9;
+  color: #7b4a00;
+}
+
+.status-pill.is-danger {
+  background: #f5d8d3;
+  color: #7e2119;
+}
+
+.chart-slab {
+  /* Cadre visuel de la zone de tendances ; les courbes statistiques restent a implementer. */
+  min-height: 210px;
+  border-radius: 16px;
+  border: 1px dashed rgba(77, 128, 82, 0.55);
+  background: linear-gradient(130deg, #f3f9eb 0%, #e5f0dc 100%);
+  padding: 18px;
+}
+
+.chart-slab h3 {
+  margin-bottom: 10px;
+}
+
+.split {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: 1fr 1fr;
+}
+
+.insight-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  color: #243a27;
+}
+
+.meta-list,
+.feature-list {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.meta-list li,
+.feature-list li {
+  position: relative;
+  padding-left: 20px;
+  color: #2b402c;
+  font-size: 14px;
+}
+
+.meta-list li::before,
+.feature-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--forest-500), var(--forest-300));
+}
+
+.table-wrap {
+  /* Le tableau conserve ses colonnes et defile horizontalement lorsque l'ecran est trop etroit. */
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  min-width: 680px;
+}
+
+.table th,
+.table td {
+  text-align: left;
+  border-bottom: 1px solid rgba(77, 128, 82, 0.15);
+  padding: 10px 12px;
+}
+
+.table th {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: #3f5742;
+  background: #f0f8e8;
+}

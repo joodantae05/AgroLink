@@ -1,0 +1,105 @@
+/* Formulaires, boutons et disposition de la connexion. */
+.toolbar {
+  /* Les filtres occupent autant de colonnes que possible avant de passer a la ligne. */
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  align-items: end;
+  gap: 12px;
+}
+
+.stack {
+  display: grid;
+  gap: 6px;
+}
+
+.form {
+  display: grid;
+  gap: 10px;
+}
+
+.form label,
+.stack label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.9px;
+  font-weight: 700;
+  color: #3a553d;
+}
+
+.form input,
+.form select,
+.stack input,
+.stack select {
+  font: inherit;
+  color: #1f3122;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(77, 128, 82, 0.28);
+  background: #fff;
+}
+
+.form input:focus,
+.form select:focus,
+.stack input:focus,
+.stack select:focus {
+  /* Le contour conserve un repere visible lorsque l'utilisateur navigue au clavier. */
+  outline: 2px solid rgba(77, 128, 82, 0.25);
+  outline-offset: 1px;
+}
+
+.helper {
+  margin: 0;
+  font-size: 12px;
+  color: #4f6152;
+}
+
+.button {
+  border: none;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #63a062 0%, #4b874c 100%);
+  color: #f4fbf1;
+  font-size: 12px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  font-weight: 700;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: 0 10px 18px rgba(43, 98, 51, 0.24);
+}
+
+.button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 24px rgba(43, 98, 51, 0.3);
+}
+
+.button:disabled {
+  /* Les actions en cours ou indisponibles gardent leur place mais ne reagissent plus comme un bouton actif. */
+  cursor: not-allowed;
+  opacity: 0.55;
+  transform: none;
+  box-shadow: none;
+}
+
+.button.secondary {
+  color: #1d3320;
+  background: linear-gradient(180deg, #e6f2db, #d4e8c6);
+  box-shadow: 0 8px 16px rgba(43, 98, 51, 0.12);
+}
+
+.auth-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px;
+}
+
+.footer-note {
+  margin-top: 14px;
+  font-size: 13px;
+  color: #4f6151;
+}

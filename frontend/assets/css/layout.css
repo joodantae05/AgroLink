@@ -1,0 +1,111 @@
+/* Navigation, conteneurs et disposition des zones de presentation. */
+header {
+  /* Conserver la navigation visible au defilement, au-dessus des cartes et du contenu. */
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  border-bottom: 1px solid rgba(51, 90, 56, 0.2);
+  backdrop-filter: blur(10px);
+  background: rgba(248, 252, 244, 0.88);
+}
+
+.navbar {
+  /* Le meme alignement et la meme largeur maximale que le contenu central des pages. */
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 16px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.logo {
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  color: var(--forest-900);
+}
+
+nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+nav a {
+  color: var(--forest-700);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  transition: all 0.22s ease;
+}
+
+nav a:hover {
+  border-color: rgba(77, 128, 82, 0.24);
+  background: #eef7e6;
+  color: #1b321f;
+}
+
+nav a.active {
+  /* Le lien de la page courante est distingue sans modifier les dimensions de la navigation. */
+  color: #183019;
+  border-color: rgba(77, 128, 82, 0.35);
+  background: linear-gradient(150deg, #dcebcf, #eff8e8);
+  box-shadow: 0 8px 18px rgba(77, 128, 82, 0.15);
+}
+
+.container {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 30px 22px 74px;
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--forest-500);
+}
+
+.hero {
+  /* La grille redistribue les colonnes selon la largeur disponible, sans calcul JavaScript. */
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+
+.hero h1,
+.hero-banner h1 {
+  font-size: clamp(30px, 4vw, 46px);
+  margin-bottom: 12px;
+}
+
+.hero p,
+.hero-banner p {
+  font-size: 18px;
+  color: #2a3f2b;
+}
+
+.hero-banner {
+  display: grid;
+  grid-template-columns: minmax(300px, 1.2fr) minmax(280px, 1fr);
+  gap: 24px;
+  margin-bottom: 28px;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+}

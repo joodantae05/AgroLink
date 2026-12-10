@@ -1,0 +1,62 @@
+/* Accessibilite des animations et adaptation aux petits ecrans. */
+@media (prefers-reduced-motion: reduce) {
+  /* Respecter le choix systeme de limiter les animations, tout en laissant les cartes immediatement visibles. */
+  .stagger > * {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .button,
+  .metric-card {
+    transition: none;
+  }
+}
+
+@media (max-width: 920px) {
+  /* Les deux grandes colonnes deviennent une seule colonne sur les ecrans intermediaires. */
+  .hero-banner {
+    grid-template-columns: 1fr;
+  }
+
+  .split {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  /* Navigation, titres et commandes passent en disposition verticale pour rester utilisables sur telephone. */
+  nav {
+    justify-content: center;
+  }
+
+  .navbar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .container {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .hero,
+  .hero-banner {
+    grid-template-columns: 1fr;
+  }
+
+  .section-title {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .live-toolbar,
+  .live-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .save-status {
+    min-width: 0;
+  }
+}

@@ -13,6 +13,7 @@ class DeviceUser:
 
 
 class DeviceAPIKeyAuthentication(BaseAuthentication):
+    """Recherche par prefixe, puis verification du hash : la cle brute n'est pas stockee en BDD."""
     def authenticate(self, request):
         raw_key = request.headers.get('X-API-Key')
         if not raw_key:

@@ -47,8 +47,21 @@ python manage.py test --settings=agrolink.test_settings
 From the repository root, run the frontend tests:
 
 ```
-node --test frontend/app.test.cjs
+node --test frontend/tests
 ```
+
+## Code organization
+
+The Django apps keep their existing models and routes. Within `telemetry/`:
+
+- `views/`: HTTP endpoints grouped into ingestion, snapshots, measurement commands and reading history.
+- `services/`: live state, snapshot persistence and shared JSON presentation.
+- `permissions.py`: device-specific authentication requirement.
+- `serializers.py`: request and model validation contracts.
+- `tests/`: API regression tests, including concurrent snapshot saving.
+
+French comments explain the live/database distinction, fallback behavior and
+locking. The in-memory state is local to one Django process and is reset on restart.
 
 ## API quick test
 
@@ -68,7 +81,7 @@ node --test frontend/app.test.cjs
 
 The backend sensor catalog is defined in `common/constants.py` (`SENSOR_CATALOG`).
 
-- Keep `type` and `unit` aligned with the payload sent by `iot/src/main.cpp`.
+- Keep `type` and `unit` aligned with the payload built in `iot/src/network/payload.cpp`.
 - `POST /api/v1/devices/{device_id}/telemetry` only ingests known sensor types.
 - If a unit is provided and does not match the catalog unit, the reading is ignored.
 - Current sensors: `temperature`, `humidity_air`, `humidity_soil`.

@@ -1,0 +1,55 @@
+/* Badges et liste des alertes. */
+.badge {
+  /* Etiquette reutilisable ; warn et danger correspondent aux niveaux calcules par les regles des capteurs. */
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  font-weight: 700;
+  background: #d8eac9;
+  color: #224326;
+}
+
+.badge.warn {
+  background: #f7ebce;
+  color: #80551a;
+}
+
+.badge.danger {
+  background: #f5d9d4;
+  color: #7e231b;
+}
+
+.alert-list {
+  display: grid;
+  gap: 10px;
+}
+
+.alert-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 12px;
+  border: 1px solid rgba(77, 128, 82, 0.2);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #f9fcf5;
+  box-shadow: 0 8px 16px rgba(36, 53, 35, 0.06);
+}
+
+.alert-item.warn {
+  /* La bordure coloree renforce le niveau d'alerte deja indique dans le contenu et le badge. */
+  border-left: 4px solid var(--warning);
+}
+
+.alert-item.danger {
+  border-left: 4px solid var(--danger);
+}
+
+.alert-item strong {
+  display: block;
+  margin-bottom: 2px;
+}

@@ -1,3 +1,4 @@
+"""Regressions des contrats HTTP du live et de la sauvegarde, sur une base de test isolee."""
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from uuid import uuid4
@@ -9,12 +10,14 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from devices.models import Device
-from . import live_store
-from .models import Reading
+from telemetry.services import live_store
+from telemetry.models import Reading
 
 
 class TelemetryTests(TestCase):
+    """Chaque scenario utilise un device et une cle API de test pour reproduire le dialogue du firmware."""
     def setUp(self):
+        # Vider aussi la memoire du processus : le rollback de la BDD ne nettoie pas les snapshots Python.
         live_store._LIVE_SNAPSHOTS.clear()
         live_store._MEASUREMENT_COMMANDS.clear()
         self.addCleanup(live_store._LIVE_SNAPSHOTS.clear)
@@ -30,6 +33,7 @@ class TelemetryTests(TestCase):
         self.command_url = f'/api/v1/devices/{self.device.id}/measurement-command'
 
     def ingest(self, persist=False):
+        """Envoie une temperature valide, en mode live par defaut, comme le ferait l'ESP8266."""
         response = self.device_client.post(self.ingest_url, {
             'persist': persist,
             'readings': [{'type': 'temperature', 'value': 24.5, 'unit': 'c'}],
@@ -121,6 +125,7 @@ class TelemetryTests(TestCase):
 
 
 class ConcurrentSaveTests(TransactionTestCase):
+    """Utilise de vraies transactions distinctes pour verifier deux demandes de sauvegarde simultanees."""
     def test_simultaneous_saves_only_insert_snapshot_once(self):
         self.addCleanup(live_store._LIVE_SNAPSHOTS.clear)
         user = get_user_model().objects.create_user(username='concurrent-grower')
@@ -132,6 +137,7 @@ class ConcurrentSaveTests(TransactionTestCase):
         ready = Barrier(2)
 
         def save():
+            # Chaque thread utilise sa connexion ; la barriere rapproche les deux demandes de sauvegarde.
             close_old_connections()
             try:
                 ready.wait(timeout=10)
